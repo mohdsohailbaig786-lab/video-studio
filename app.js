@@ -221,7 +221,7 @@ function motionOf(c) {
   if (c.kb === 'in') return { loop: 'ken-in', speed: 1, intensity: 1 };
   if (c.kb === 'out') return { loop: 'ken-out', speed: 1, intensity: 1 };
   if (c.kb === 'pan') return { loop: 'pan-right', speed: 1, intensity: 1 };
-  return {};
+  return { speed: 1, intensity: 1 };
 }
 
 // Spotlight dims everything outside a circle. Magnifier shows an enlarged circle of the picture.
@@ -287,9 +287,11 @@ function drawClip(ctx, W, H, c, lt, o, pool) {
     src = m.img; vw = m.img.naturalWidth; vh = m.img.naturalHeight;
   } else if (c.type === 'video') {
     const el = pool.get(c.id);
-    if (!el || el.readyState < 2) return;
+    // while a reversed clip seeks, readyState can drop; keep drawing the last good frame instead of going black
+    if (!el || (el.readyState < 2 && !el._ok)) return;
     src = el; vw = el.videoWidth; vh = el.videoHeight;
     if (!vw || !vh) return;
+    el._ok = true;
   } else return;
   const onMain = trackKind(c.track) === 'main';
   const r = onMain ? { x: 0, y: 0, w: W, h: H } : { x: c.rect.x * W, y: c.rect.y * H, w: c.rect.w * W, h: c.rect.h * H };
@@ -467,9 +469,10 @@ function getEl(c, pool, forExport) {
     src.connect(g);
     g.connect(EXP.dest);
     const T0 = EXP.T0, s = T0 + c.start, e = T0 + c.start + c.dur;
-    g.gain.setValueAtTime(c.fi > 0 ? 0 : c.vol, s);
-    if (c.fi > 0) g.gain.linearRampToValueAtTime(c.vol, s + c.fi);
-    if (c.fo > 0) { g.gain.setValueAtTime(c.vol, e - c.fo); g.gain.linearRampToValueAtTime(0, e); }
+    const vol = c.rev ? 0 : c.vol;  // reversed sound cannot be played backwards here, so that part is left silent
+    g.gain.setValueAtTime(c.fi > 0 ? 0 : vol, s);
+    if (c.fi > 0) g.gain.linearRampToValueAtTime(vol, s + c.fi);
+    if (c.fo > 0) { g.gain.setValueAtTime(vol, e - c.fo); g.gain.linearRampToValueAtTime(0, e); }
     el._g = g;
   }
   return el;
@@ -506,7 +509,7 @@ function syncMedia(t, pool, playing, forExport) {
       if (Math.abs(el.currentTime - endT) > 0.05 && !el.seeking) el.currentTime = endT;
       continue;
     }
-    const rev = c.rev && !forExport;
+    const rev = !!c.rev;  // reversed picture is seeked frame by frame, in preview and in the export
     let target = rev ? c.inP + (c.dur - lt) * c.speed : c.inP + lt * c.speed;
     target = clamp(target, 0, Math.max(0, (m.dur || 1e9) - 0.02));
     const rate = clamp(c.speed, 0.25, 4);
@@ -918,7 +921,7 @@ function renderInspector() {
     box.append(numField('Volume', c, 'vol', 0, 1, 0.05, { fmt: (v) => Math.round(v * 100) + '%' }));
     box.append(numField('Fade in', c, 'fi', 0, 3, 0.1, { fmt: (v) => v.toFixed(1) + 's' }));
     box.append(numField('Fade out', c, 'fo', 0, 3, 0.1, { fmt: (v) => v.toFixed(1) + 's' }));
-    if (c.type === 'video') box.append(chkField('Reverse (shows in preview, not in exported file yet)', c, 'rev'));
+    if (c.type === 'video') box.append(chkField('Reverse (picture only, the sound of this clip is left out)', c, 'rev'));
   }
 
   if (c.type === 'video' || c.type === 'photo') {

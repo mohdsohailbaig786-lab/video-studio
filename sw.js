@@ -1,4 +1,4 @@
-const CACHE = 'video-studio-v6';
+const CACHE = 'video-studio-v7';
 const ASSETS = [
   './',
   'index.html',

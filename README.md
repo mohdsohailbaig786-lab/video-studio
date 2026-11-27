@@ -12,11 +12,13 @@ Free video editor jo browser mein chalta hai. Phone par bhi, computer par bhi. K
 
 - Timeline par video, picture, music, voice, text aur shape ki multiple tracks
 - Trim, split, delete, duplicate, order badalna
-- Speed, reverse (sirf preview mein), volume, fade in aur fade out
+- Speed, reverse (picture ulta chalta hai, preview aur export dono mein; is clip ki awaaz nahi aati), volume, fade in aur fade out
 - Mic se voice recording
 - Apni music file
 - Text: Roman aur Urdu (Nastaliq font, right-to-left)
 - Subtitles: text paste karen, har line alag subtitle, green box aur gold border, neeche, ek line mein
+- Auto caption: Urdu, Hindi, English ya Arabic awaaz se captions, browser mein (Whisper model). Pehli baar model download hota hai (fast ~77 MB, better ~250 MB), phir browser mein save ho jata hai. Har caption line edit ho sakti hai aur kinetic text mein badli ja sakti hai. Phone ki awaaz pehchan bhi hai (Chrome par).
+- Kinetic text: 15 looks (6 styles, 8 combos, aur apna combo)
 - Template: title upar, picture left par, notes right par
 - Zoom aur pan (Ken Burns)
 - Transitions: fade, slide, zoom
@@ -37,7 +39,8 @@ Free video editor jo browser mein chalta hai. Phone par bhi, computer par bhi. K
 
 - Lambi ya bari videos phone par slow ho sakti hain.
 - Export real time mein hota hai: 1 minute ki video ko lagbhag 1 minute lagta hai.
-- Reverse abhi sirf preview mein dikhta hai, exported file mein nahi.
-- AI se khud captions nahi bante, text khud likhna hota hai.
+- Reverse wali clip ki awaaz export mein nahi aati. Reverse picture lambi clip par dheere chalta hai.
+- Auto caption ki durustgi awaaz par depend karti hai: Urdu mein fast model ke kuch lafz ghalat ho sakte hain, better model behtar hai lekin slow hai.
+- Auto caption lambi video par phone par bahut slow ho sakta hai.
 - Kuch iPhone browsers mein filters ya kuch effects poori tarah kaam nahi karte.
 - Export ke dauran screen khuli rakhen.
