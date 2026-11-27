@@ -977,6 +977,13 @@ function renderInspector() {
       'Gold border'
     ]));
     box.append(h('div', { class: 'row wrap' }, [
+      btn('Make kinetic text (15 looks)', () => {
+        const d = KINETIC.defaultKin(0, P.myCombo);
+        c.kin = d; c.color = d.color; commit(); renderInspector();
+        toast('Now kinetic. Pick one of the 15 looks in the panel below.');
+      }, 'gold')
+    ]));
+    box.append(h('div', { class: 'row wrap' }, [
       btn(c.sub ? 'Normal text style' : 'Subtitle style (green box, gold border, bottom)', () => {
         if (c.sub) { c.sub = false; c.bg = null; c.border = null; c.y = 0.5; }
         else {
@@ -1357,6 +1364,190 @@ async function loadSaved() {
   P.clips = (p.clips || []).filter((c) => MEDIA.has(c.media) || c.type === 'text' || c.type === 'shape');
 }
 
+/* ---------- auto caption: Whisper in a worker, phone voice as fallback ---------- */
+let CAP_WORKER = null, CAP_ID = 0, CAP_VOICE = null;
+const CAP_PEND = new Map();
+const CAP_FILES = {};
+const CAP_MODEL_NOTE = { base: 'about 77 MB', small: 'about 250 MB' };
+const CAP_LANG_TAG = { urdu: 'ur-PK', english: 'en-US', hindi: 'hi-IN', arabic: 'ar-SA' };
+
+function capSetStatus(t) { $('capStatus').textContent = t; }
+
+function capWorker() {
+  if (CAP_WORKER) return CAP_WORKER;
+  CAP_WORKER = new Worker('caption-worker.js', { type: 'module' });
+  CAP_WORKER.onmessage = (e) => {
+    const m = e.data || {};
+    if (m.type === 'progress') { capProgress(m); return; }
+    const p = CAP_PEND.get(m.id);
+    if (!p) return;
+    CAP_PEND.delete(m.id);
+    if (m.type === 'error') p.rej(new Error(m.message)); else p.res(m);
+  };
+  CAP_WORKER.onerror = () => {
+    for (const [id, p] of CAP_PEND) { p.rej(new Error('worker')); CAP_PEND.delete(id); }
+    if (CAP_WORKER) CAP_WORKER.terminate();
+    CAP_WORKER = null;
+  };
+  return CAP_WORKER;
+}
+
+function capCall(msg, transfer) {
+  return new Promise((res, rej) => {
+    const id = ++CAP_ID;
+    CAP_PEND.set(id, { res, rej });
+    capWorker().postMessage(Object.assign({ id }, msg), transfer || []);
+  });
+}
+
+function capProgress(m) {
+  CAP_FILES[m.file] = m.pct;
+  const vals = Object.values(CAP_FILES);
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const bar = $('capBar');
+  bar.hidden = false;
+  bar.value = Math.round(avg);
+  capSetStatus('Downloading the speech model (' + (CAP_MODEL_NOTE[$('capModel').value] || '') + ', once): ' + Math.round(avg) + '%');
+}
+
+function openCaption() {
+  const bar = $('capBar');
+  bar.hidden = true; bar.value = 0;
+  for (const k of Object.keys(CAP_FILES)) delete CAP_FILES[k];
+  const srcs = P.clips.filter((c) => (c.type === 'video' || c.type === 'audio') && c.media && MEDIA.get(c.media));
+  capSetStatus(srcs.length ? 'Ready. ' + srcs.length + ' video or music clip(s) on the timeline.' : 'Add a video or music clip first.');
+  $('dlgCaption').showModal();
+}
+
+async function capAudio(url, from, to) {
+  const buf = await (await fetch(url)).arrayBuffer();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC();
+  let decoded;
+  try { decoded = await ac.decodeAudioData(buf); } finally { ac.close(); }
+  const len = Math.max(1, Math.ceil((to - from) * 16000));
+  const off = new OfflineAudioContext(1, len, 16000);
+  const src = off.createBufferSource();
+  src.buffer = decoded;
+  src.connect(off.destination);
+  src.start(0, from, to - from);
+  const out = await off.startRendering();
+  return out.getChannelData(0).slice();
+}
+
+function capMakeClips(chunks, c, span16) {
+  const made = [];
+  const sp = c.speed || 1;
+  for (const ch of chunks) {
+    const txt = String(ch.text || '').trim();
+    if (!txt) continue;
+    const ts = ch.timestamp || [0, span16];
+    const s0 = clamp(ts[0] == null ? 0 : ts[0], 0, span16);
+    const s1 = clamp(ts[1] == null ? s0 + 2 : ts[1], s0, span16);
+    const t0 = c.start + s0 / sp, t1 = c.start + s1 / sp;
+    const rtl = /[\u0600-\u06FF]/.test(txt);
+    const pieces = splitOneLine(txt, rtl);
+    const total = pieces.reduce((a, p) => a + p.length, 0) || 1;
+    const span = Math.max(0.6 * pieces.length, t1 - t0);
+    let t = t0;
+    for (const piece of pieces) {
+      const d = Math.max(0.6, span * piece.length / total);
+      made.push(newClip('text', {
+        track: 't1', start: t, dur: d, text: piece, sub: true, x: 0.5, y: 0.86, size: 0.045,
+        bg: SUB_BG, border: SUB_GOLD, color: '#ffffff', font: rtl ? 'nast' : 'sans', rtl: rtl
+      }));
+      t += d;
+    }
+  }
+  return made;
+}
+
+function capFinish(made) {
+  const bar = $('capBar');
+  bar.hidden = true;
+  if (!made.length) { capSetStatus('No speech found in the clips. Try another language or a clearer clip.'); return; }
+  for (const c of made) P.clips.push(c);
+  SEL = made[made.length - 1].id;
+  commit();
+  capSetStatus(made.length + ' captions added to the timeline.');
+  toast(made.length + ' captions added');
+}
+
+async function capRun() {
+  const lang = $('capLang').value;
+  const srcs = P.clips.filter((c) => (c.type === 'video' || c.type === 'audio') && c.media && MEDIA.get(c.media) && c.vol !== 0).sort((a, b) => a.start - b.start);
+  if (!srcs.length) { capSetStatus('Add a video or music clip first.'); return; }
+  $('capStart').disabled = true;
+  const bar = $('capBar');
+  bar.hidden = false; bar.value = 0;
+  capSetStatus('Getting the speech model ready...');
+  for (const k of Object.keys(CAP_FILES)) delete CAP_FILES[k];
+  const made = [];
+  try {
+    await capCall({ type: 'load', model: $('capModel').value });
+    for (let i = 0; i < srcs.length; i++) {
+      const c = srcs[i];
+      const m = MEDIA.get(c.media);
+      const sp = c.speed || 1;
+      const from = c.inP || 0;
+      const to = Math.min(m.dur || from + c.dur * sp, from + c.dur * sp);
+      if (to - from < 0.3) continue;
+      capSetStatus('Listening to clip ' + (i + 1) + ' of ' + srcs.length + '...');
+      const audio = await capAudio(m.url, from, to);
+      const out = await capCall({ type: 'run', audio: audio, language: lang, model: $('capModel').value }, [audio.buffer]);
+      made.push(...capMakeClips(out.chunks || [], c, to - from));
+    }
+    capFinish(made);
+  } catch (e) {
+    bar.hidden = true;
+    capSetStatus('Could not make captions here. Check the internet once for the speech model (it is kept after the first download), or use phone voice (live).');
+  } finally {
+    $('capStart').disabled = false;
+  }
+}
+
+function capVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { capSetStatus('This browser has no voice recognition. Use Start instead.'); return; }
+  const lang = $('capLang').value;
+  const rec = new SR();
+  rec.lang = CAP_LANG_TAG[lang] || 'ur-PK';
+  rec.continuous = true;
+  rec.interimResults = false;
+  const t0 = PH;
+  const wall0 = performance.now();
+  const heard = [];
+  rec.onresult = (ev) => {
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      if (ev.results[i].isFinal) heard.push({ at: (performance.now() - wall0) / 1000, text: ev.results[i][0].transcript.trim() });
+    }
+  };
+  rec.onend = () => {
+    play(false);
+    CAP_VOICE = null;
+    $('capStart').textContent = 'Start';
+    const made = [];
+    let prev = 0;
+    for (const h of heard) {
+      if (!h.text) continue;
+      const rtl = /[\u0600-\u06FF]/.test(h.text);
+      const dur = Math.max(1, Math.min(4, h.at - prev));
+      const start = t0 + Math.max(0, h.at - dur);
+      for (const piece of splitOneLine(h.text, rtl)) {
+        made.push(newClip('text', { track: 't1', start: start, dur: dur, text: piece, sub: true, x: 0.5, y: 0.86, size: 0.045, bg: SUB_BG, border: SUB_GOLD, color: '#ffffff', font: rtl ? 'nast' : 'sans', rtl: rtl }));
+      }
+      prev = h.at;
+    }
+    capFinish(made);
+    capSetStatus(made.length ? made.length + ' captions added. Timing from voice is rough, so check them.' : 'Nothing was heard.');
+  };
+  rec.start();
+  play(true);
+  CAP_VOICE = rec;
+  $('capStart').textContent = 'Stop voice';
+  capSetStatus('Listening through the phone mic. Play the video with the speaker on, then tap Stop voice.');
+}
+
 function wire() {
   document.querySelectorAll('[data-add]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -1368,6 +1559,7 @@ function wire() {
       else if (k === 'shape') addShapeClip();
       else if (k === 'subs') { $('dlgSubs').showModal(); }
       else if (k === 'kinetic') openKinetic();
+      else if (k === 'caption') openCaption();
       else if (k === 'template') { TEMPLATE_PENDING = true; $('inPhoto').click(); }
       else if (k === 'layer') addLayer();
       else if (k === 'split') splitSel();
@@ -1402,6 +1594,8 @@ function wire() {
   });
   $('expStop').addEventListener('click', () => { if (EXP) EXP.running = false; });
   $('expClose').addEventListener('click', () => $('dlgExport').close());
+  $('capStart').addEventListener('click', () => { if (CAP_VOICE) CAP_VOICE.stop(); else capRun(); });
+  $('capVoice').addEventListener('click', () => capVoice());
   $('dlgSubs').addEventListener('close', () => { if ($('dlgSubs').returnValue === 'ok') addSubtitlesFromDialog(); });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return;

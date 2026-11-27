@@ -1,4 +1,4 @@
-const CACHE = 'video-studio-v4';
+const CACHE = 'video-studio-v6';
 const ASSETS = [
   './',
   'index.html',
@@ -9,6 +9,7 @@ const ASSETS = [
   'icon-512.png',
   'kinetic.js',
   'motion.js',
+  'caption-worker.js',
   'fonts/NotoNastaliqUrdu.ttf',
   'fonts/Anton.woff2',
   'fonts/BebasNeue.woff2',

@@ -48,6 +48,7 @@
     <button class="btn" data-add="shape">Shape</button>
     <button class="btn" data-add="subs">Subtitles</button>
     <button class="btn" data-add="kinetic">Kinetic text</button>
+    <button class="btn" data-add="caption">Auto caption</button>
     <button class="btn" data-add="template">Template</button>
     <button class="btn" data-add="layer">+ Layer</button>
     <button class="btn" data-add="split">Split</button>
@@ -77,6 +78,32 @@
     <div id="kinOptions" class="kin-grid"></div>
     <div class="row">
       <button value="cancel" class="btn">Close</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="dlgCaption">
+  <form method="dialog" class="dlg">
+    <h2>Auto caption (speech to text)</h2>
+    <p class="muted">Listens to the video and music on your timeline and puts one caption per spoken phrase. Captions come out in Urdu script (or the language you pick). Roman Urdu is not written out for you, so type it by hand if you need it.</p>
+    <p class="muted"><b>Model size:</b> the first run downloads a speech model (Fast: about 77 MB, Better: about 250 MB). It is kept in this browser after that, so the next run starts faster. On phones a long video takes several minutes; try a short clip first.</p>
+    <label class="fld"><span>Speed or accuracy</span>
+      <select id="capModel" class="inp">
+        <option value="base" selected>Fast (about 77 MB)</option>
+        <option value="small">Better, slower (about 250 MB)</option>
+      </select></label>
+    <label class="fld"><span>Spoken language</span>
+      <select id="capLang" class="inp">
+        <option value="urdu" selected>Urdu</option>
+        <option value="english">English</option>
+        <option value="hindi">Hindi</option>
+        <option value="arabic">Arabic</option>
+      </select></label>
+    <progress id="capBar" max="100" value="0" hidden></progress>
+    <p id="capStatus" class="muted"></p>
+    <div class="row">
+      <button value="cancel" class="btn" id="capClose">Close</button>
+      <button type="button" class="btn" id="capVoice">Use phone voice (live)</button>
+      <button type="button" class="btn gold" id="capStart">Start</button>
     </div>
   </form>
 </dialog>
