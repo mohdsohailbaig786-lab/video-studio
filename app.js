@@ -444,11 +444,41 @@ function drawFrame(ctx, W, H, t, pool) {
 }
 
 /* ---------- media playback (preview and export) ---------- */
-function volumeAt(c, lt) {
-  let v = c.vol;
-  if (c.fi > 0 && lt < c.fi) v *= Math.max(0, lt / c.fi);
-  if (c.fo > 0 && c.dur - lt < c.fo) v *= Math.max(0, (c.dur - lt) / c.fo);
-  return clamp(v, 0, 1);
+const DUCK = 0.25;  // music goes down to a quarter of its volume while a voice (track a2) plays
+function voiceSpans() {
+  return P.clips.filter((x) => x.type === 'audio' && x.track === 'a2').map((x) => [x.start, x.start + x.dur]);
+}
+// Volume envelope of an audio clip in timeline seconds: fade in, fade out and ducking under voice.
+function gainPoints(c, vol) {
+  const s = c.start, e = c.start + c.dur;
+  const pts = [[s, c.fi > 0 ? 0 : vol]];
+  if (c.fi > 0) pts.push([s + c.fi, vol]);
+  if (c.track === 'a1') {
+    for (const [a, b] of voiceSpans()) {
+      const ac = Math.max(a, s), bc = Math.min(b, e);
+      if (ac >= bc) continue;
+      pts.push([Math.max(s, ac - 0.25), vol], [ac, vol * DUCK], [bc, vol * DUCK], [Math.min(e, bc + 0.4), vol]);
+    }
+  }
+  if (c.fo > 0) pts.push([e - c.fo, vol], [e, 0]);
+  else pts.push([e, vol]);
+  pts.sort((x, y) => x[0] - y[0]);
+  const out = [];
+  for (const p of pts) {
+    if (out.length && Math.abs(out[out.length - 1][0] - p[0]) < 1e-6) out[out.length - 1] = p;
+    else out.push(p);
+  }
+  return out;
+}
+function envAt(pts, t) {
+  if (t <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (t <= pts[i][0]) {
+      const [t0, v0] = pts[i - 1], [t1, v1] = pts[i];
+      return t1 > t0 ? v0 + (v1 - v0) * (t - t0) / (t1 - t0) : v1;
+    }
+  }
+  return pts[pts.length - 1][1];
 }
 
 function getEl(c, pool, forExport) {
@@ -468,11 +498,11 @@ function getEl(c, pool, forExport) {
     const g = EXP.ac.createGain();
     src.connect(g);
     g.connect(EXP.dest);
-    const T0 = EXP.T0, s = T0 + c.start, e = T0 + c.start + c.dur;
+    const T0 = EXP.T0;
     const vol = c.rev ? 0 : c.vol;  // reversed sound cannot be played backwards here, so that part is left silent
-    g.gain.setValueAtTime(c.fi > 0 ? 0 : vol, s);
-    if (c.fi > 0) g.gain.linearRampToValueAtTime(vol, s + c.fi);
-    if (c.fo > 0) { g.gain.setValueAtTime(vol, e - c.fo); g.gain.linearRampToValueAtTime(0, e); }
+    const pts = gainPoints(c, vol);
+    g.gain.setValueAtTime(pts[0][1], T0 + pts[0][0]);
+    for (let i = 1; i < pts.length; i++) g.gain.linearRampToValueAtTime(pts[i][1], T0 + pts[i][0]);
     el._g = g;
   }
   return el;
@@ -514,7 +544,7 @@ function syncMedia(t, pool, playing, forExport) {
     target = clamp(target, 0, Math.max(0, (m.dur || 1e9) - 0.02));
     const rate = clamp(c.speed, 0.25, 4);
     if (el.playbackRate !== rate) el.playbackRate = rate;
-    if (!forExport) el.volume = volumeAt(c, lt);
+    if (!forExport) el.volume = c.rev ? 0 : clamp(envAt(gainPoints(c, c.vol), t), 0, 1);
     if (rev || !playing) {
       if (!el.paused) el.pause();
       if (Math.abs(el.currentTime - target) > (playing ? 0.1 : 0.04) && !el.seeking) el.currentTime = target;
@@ -662,6 +692,15 @@ function renderSelection() {
 }
 
 function snapT(v) { return Math.round(v * 10) / 10; }
+// Snap a time to the edges of other clips, the playhead or 0 when it is within 8 screen pixels.
+function snapEdge(v, exceptId) {
+  const thr = 8 / PPS;
+  let best = v, bd = thr;
+  const pts = [0, PH];
+  for (const c of P.clips) if (c.id !== exceptId) pts.push(c.start, c.start + c.dur);
+  for (const p of pts) { const d = Math.abs(p - v); if (d < bd) { bd = d; best = p; } }
+  return best;
+}
 
 function trackAtY(y) {
   const rows = document.querySelectorAll('.trow');
@@ -690,7 +729,11 @@ function onClipDown(e) {
     moved = true;
     const dx = dxPx / PPS;
     if (zone === 'm') {
-      c.start = Math.max(0, snapT(orig.start + dx));
+      let st = orig.start + dx, snapped = false;
+      const sNap = snapEdge(st, c.id);
+      if (sNap !== st) { st = sNap; snapped = true; }
+      else { const eNap = snapEdge(st + c.dur, c.id); if (eNap !== st + c.dur) { st = eNap - c.dur; snapped = true; } }
+      c.start = Math.max(0, snapped ? st : snapT(st));
       const tid = trackAtY(ev.clientY);
       if (tid) {
         const k = trackKind(tid);
@@ -699,7 +742,9 @@ function onClipDown(e) {
       el.style.left = (c.start * PPS) + 'px';
     } else if (zone === 'l') {
       let delta = clamp(dx, -orig.start, orig.dur - 0.2);
-      delta = snapT(delta);
+      const lNap = snapEdge(orig.start + delta, c.id);
+      delta = lNap !== orig.start + delta ? lNap - orig.start : snapT(delta);
+      delta = clamp(delta, -orig.start, orig.dur - 0.2);
       c.start = orig.start + delta;
       c.dur = orig.dur - delta;
       if (isMedia(c)) c.inP = Math.max(0, orig.inP + delta * c.speed);
@@ -707,6 +752,8 @@ function onClipDown(e) {
       el.style.width = Math.max(14, c.dur * PPS) + 'px';
     } else {
       let nd = Math.max(0.2, snapT(orig.dur + dx));
+      const rNap = snapEdge(c.start + nd, c.id);
+      if (rNap !== c.start + nd) nd = Math.max(0.2, rNap - c.start);
       if (isMedia(c) && m && m.dur) nd = Math.min(nd, Math.max(0.2, (m.dur - c.inP) / c.speed));
       c.dur = nd;
       el.style.width = Math.max(14, c.dur * PPS) + 'px';
@@ -1041,6 +1088,26 @@ function duplicateSel() {
   SEL = n.id;
   commit();
   toast('Copy added after it');
+}
+
+let CLIPBOARD = null;
+function copySel() {
+  const c = clipById(SEL);
+  if (!c) return toast('Select a clip first');
+  CLIPBOARD = JSON.parse(JSON.stringify(c));
+  toast('Copied. Put the playhead where you want it and tap Paste.');
+}
+function pasteClip() {
+  if (!CLIPBOARD) return toast('Copy a clip first');
+  const n = JSON.parse(JSON.stringify(CLIPBOARD));
+  n.id = uid();
+  n.tr = 'none';
+  const clash = clipsOn(n.track).some((x) => PH < x.start + x.dur - 0.01 && PH + n.dur > x.start + 0.01);
+  n.start = clash ? endOn(n.track) : PH;
+  P.clips.push(n);
+  SEL = n.id;
+  commit();
+  toast('Pasted');
 }
 
 function moveOrder(c, dir) {
@@ -1566,6 +1633,8 @@ function wire() {
       else if (k === 'template') { TEMPLATE_PENDING = true; $('inPhoto').click(); }
       else if (k === 'layer') addLayer();
       else if (k === 'split') splitSel();
+      else if (k === 'copy') copySel();
+      else if (k === 'paste') pasteClip();
     });
   });
   $('inVideo').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) addMediaClip('video', f); });
@@ -1610,6 +1679,8 @@ function wire() {
     if (e.target.matches && e.target.matches('input, textarea, select')) return;
     if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
     if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Z')) { e.preventDefault(); redo(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'c') { copySel(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'v') { e.preventDefault(); pasteClip(); }
     if (e.key === ' ') { e.preventDefault(); play(!PLAYING); }
   });
 }

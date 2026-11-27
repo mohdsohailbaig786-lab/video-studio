@@ -12,6 +12,9 @@ Free video editor jo browser mein chalta hai. Phone par bhi, computer par bhi. K
 
 - Timeline par video, picture, music, voice, text aur shape ki multiple tracks
 - Trim, split, delete, duplicate, order badalna
+- Copy aur Paste (buttons, ya computer par Ctrl+C aur Ctrl+V): clip playhead par paste hoti hai
+- Snap: clip ko dusri clips ke kinaron, playhead ya shuru (0) ke paas le jaayen to wo chipak jaati hai
+- Ducking: jab voice (a2 track) chalti hai to music khud dheemi ho jati hai, phir wapas aati hai
 - Speed, reverse (picture ulta chalta hai, preview aur export dono mein; is clip ki awaaz nahi aati), volume, fade in aur fade out
 - Mic se voice recording
 - Apni music file
