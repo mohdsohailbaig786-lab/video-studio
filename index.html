@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1110">
+<meta name="description" content="Free mobile video editor that runs in your browser. No account, no upload.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Video Studio">
+<title>Video Studio</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Video <b>Studio</b></div>
+  <div class="top-btns">
+    <button id="btnUndo" class="btn sm" disabled>Undo</button>
+    <button id="btnRedo" class="btn sm" disabled>Redo</button>
+    <select id="selRatio" class="btn sm" aria-label="Frame ratio">
+      <option value="9:16">9:16</option>
+      <option value="16:9">16:9</option>
+      <option value="1:1">1:1</option>
+    </select>
+    <button id="btnExport" class="btn gold sm">Export</button>
+  </div>
+</header>
+<div class="save-line"><span id="saveState">Saved</span></div>
+
+<main>
+  <section class="stage-wrap">
+    <div class="stage"><canvas id="preview" width="360" height="640"></canvas></div>
+    <div class="transport">
+      <button id="btnStart" class="btn">Start</button>
+      <button id="btnPlay" class="btn green big">Play</button>
+      <span id="timeLabel" class="time">0:00.0 / 0:00.0</span>
+    </div>
+  </section>
+
+  <section class="tools" aria-label="Add to project">
+    <button class="btn" data-add="video">+ Video</button>
+    <button class="btn" data-add="photo">+ Photo</button>
+    <button class="btn" data-add="music">+ Music</button>
+    <button class="btn" id="btnVoice">Voice</button>
+    <button class="btn" data-add="text">Text</button>
+    <button class="btn" data-add="shape">Shape</button>
+    <button class="btn" data-add="subs">Subtitles</button>
+    <button class="btn" data-add="template">Template</button>
+    <button class="btn" data-add="layer">+ Layer</button>
+    <button class="btn" data-add="split">Split</button>
+  </section>
+
+  <section class="timeline" id="timeline" aria-label="Timeline"></section>
+  <div class="zoom-row">
+    <button id="zoomOut" class="btn sm" aria-label="Zoom out">-</button>
+    <button id="zoomIn" class="btn sm" aria-label="Zoom in">+</button>
+    <span class="muted">Timeline zoom</span>
+  </div>
+
+  <section class="inspector" id="inspector"></section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<input type="file" id="inVideo" accept="video/*" hidden>
+<input type="file" id="inPhoto" accept="image/*" hidden>
+<input type="file" id="inMusic" accept="audio/*" hidden>
+
+<dialog id="dlgSubs">
+  <form method="dialog" class="dlg">
+    <h2>Subtitles from text</h2>
+    <p class="muted">Each line becomes one subtitle, shown on one line at the bottom. Starts at the playhead.</p>
+    <textarea id="subsText" rows="8" placeholder="Paste text here, one subtitle per line"></textarea>
+    <label class="fld"><span>Seconds per line</span>
+      <input id="subsDur" class="inp" type="number" value="2.5" min="0.5" max="10" step="0.5"></label>
+    <div class="row">
+      <button value="cancel" class="btn">Cancel</button>
+      <button value="ok" class="btn gold">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgExport">
+  <div class="dlg">
+    <h2>Export video</h2>
+    <fieldset class="res">
+      <legend>Quality</legend>
+      <label class="chk"><input type="radio" name="res" value="720" checked> 720p</label>
+      <label class="chk"><input type="radio" name="res" value="1080"> 1080p</label>
+    </fieldset>
+    <p id="expInfo" class="muted">Export runs in real time: a one minute video takes about one minute. Keep this screen open and the phone awake.</p>
+    <progress id="expProg" value="0" max="1"></progress>
+    <div id="expLink"></div>
+    <div class="row">
+      <button id="expClose" class="btn">Close</button>
+      <button id="expStop" class="btn red" hidden>Stop</button>
+      <button id="expStart" class="btn gold">Start export</button>
+    </div>
+  </div>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
