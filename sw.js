@@ -1,4 +1,4 @@
-const CACHE = 'video-studio-v2';
+const CACHE = 'video-studio-v3';
 const ASSETS = [
   './',
   'index.html',
@@ -7,7 +7,13 @@ const ASSETS = [
   'manifest.webmanifest',
   'icon-192.png',
   'icon-512.png',
-  'fonts/NotoNastaliqUrdu.ttf'
+  'kinetic.js',
+  'fonts/NotoNastaliqUrdu.ttf',
+  'fonts/Anton.woff2',
+  'fonts/BebasNeue.woff2',
+  'fonts/DancingScript.woff2',
+  'fonts/Pacifico.woff2',
+  'fonts/Poppins-Black.woff2'
 ];
 
 // Cache each asset on its own so one missing file never blocks the whole install.

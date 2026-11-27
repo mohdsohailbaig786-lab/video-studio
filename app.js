@@ -117,7 +117,7 @@ async function doSave() {
   clearTimeout(saveT);
   try {
     const media = [...MEDIA.values()].map((m) => ({ id: m.id, kind: m.kind, name: m.name, dur: m.dur, w: m.w, h: m.h }));
-    await kvPut('project', { v: 1, ratio: P.ratio, tracks: P.tracks, clips: P.clips, media, ph: PH });
+    await kvPut('project', { v: 1, ratio: P.ratio, tracks: P.tracks, clips: P.clips, media, ph: PH, myCombo: P.myCombo || null });
     setSave('Saved on this phone');
   } catch (e) {
     setSave('Not saved: storage is blocked or full');
@@ -238,7 +238,10 @@ function rr(ctx, x, y, w, h, r) {
 
 function drawClip(ctx, W, H, c, lt, o, pool) {
   o = o || {};
-  if (c.type === 'text') return drawText(ctx, W, H, c, o);
+  if (c.type === 'text') {
+    if (c.kin && window.KINETIC) return KINETIC.draw(ctx, W, H, c, lt, { urdu: URDU_FONT, alpha: o.alpha });
+    return drawText(ctx, W, H, c, o);
+  }
   if (c.type === 'shape') return drawShape(ctx, W, H, c, o);
   const m = MEDIA.get(c.media);
   if (!m) return;
@@ -759,6 +762,39 @@ function btn(label, fn, cls) {
 
 function sec(t) { return h('div', { class: 'ins-sec' }, [t]); }
 
+function kinSection(c) {
+  const k = c.kin;
+  const wrap = h('div', {}, []);
+  wrap.append(sec('Kinetic typography'));
+  const optSel = h('select', { class: 'inp' }, []);
+  optSel.append(h('option', { value: '' }, ['Pick one of the 15 options...']));
+  KINETIC.options(P.myCombo).forEach((o, i) => optSel.append(h('option', { value: String(i) }, [o.label])));
+  optSel.addEventListener('change', () => {
+    if (optSel.value === '') return;
+    const d = KINETIC.defaultKin(parseInt(optSel.value, 10), P.myCombo);
+    Object.assign(k, d);
+    c.color = d.color;
+    commit();
+    renderInspector();
+  });
+  wrap.append(h('label', { class: 'fld' }, [h('span', {}, ['Option (15 choices)']), optSel]));
+  wrap.append(selField('Style', k, 'style', Object.entries(KINETIC.STYLES).map(([id, st]) => [id, st.name])));
+  wrap.append(selField('Font', k, 'font', KINETIC.FONT_LIST));
+  wrap.append(selField('Animation', k, 'anim', KINETIC.ANIMS));
+  wrap.append(numField('Speed', k, 'speed', 0.25, 3, 0.05, { fmt: (v) => v.toFixed(2) + 'x' }));
+  wrap.append(colorField('Text colour', k, 'color'));
+  wrap.append(colorField('Highlight colour', k, 'hl'));
+  wrap.append(h('div', { class: 'row wrap' }, [
+    btn('Save as my combo', () => {
+      P.myCombo = Object.assign({}, k);
+      commit();
+      toast('Saved as "My combo". It is option 15 now.');
+    }, 'gold'),
+    btn('Make normal text', () => { c.kin = null; commit(); renderInspector(); })
+  ]));
+  return wrap;
+}
+
 function renderInspector() {
   const box = $('inspector');
   box.innerHTML = '';
@@ -832,11 +868,13 @@ function renderInspector() {
     ta.addEventListener('input', () => { c.text = ta.value; DIRTY = true; });
     ta.addEventListener('change', () => commit());
     box.append(h('label', { class: 'fld' }, [h('span', {}, ['Words (new line = new line of text)']), ta]));
-    box.append(selField('Font', c, 'font', [['sans', 'Roman (normal letters)'], ['nast', 'Urdu (Nastaliq)']]));
+    if (!c.kin) box.append(selField('Font', c, 'font', [['sans', 'Roman (normal letters)'], ['nast', 'Urdu (Nastaliq)']]));
     box.append(chkField('Right to left (Urdu or Arabic text)', c, 'rtl'));
     box.append(numField('Size', c, 'size', 0.02, 0.12, 0.005, { fmt: (v) => Math.round(v * 1000) / 10 + '%' }));
     box.append(numField('Place left to right', c, 'x', 0, 1, 0.01, { fmt: (v) => Math.round(v * 100) + '%' }));
     box.append(numField('Place top to bottom', c, 'y', 0, 1, 0.01, { fmt: (v) => Math.round(v * 100) + '%' }));
+    if (c.kin) box.append(kinSection(c));
+    if (!c.kin) {
     box.append(numField('Wrap width (0 means off)', c, 'ww', 0, 1, 0.05, { fmt: (v) => v ? Math.round(v * 100) + '%' : 'Off' }));
     box.append(colorField('Text colour', c, 'color'));
     box.append(h('label', { class: 'chk' }, [
@@ -858,6 +896,7 @@ function renderInspector() {
         commit(); renderInspector();
       }, 'gold')
     ]));
+    }
   }
 
   box.append(sec('Edit this clip'));
@@ -966,6 +1005,36 @@ function splitOneLine(text, rtl) {
   }
   if (cur) out.push(cur);
   return out.length ? out : [text];
+}
+
+function openKinetic() {
+  const box = $('kinOptions');
+  box.innerHTML = '';
+  KINETIC.options(P.myCombo).forEach((o, i) => {
+    const b = h('button', { class: 'btn kin-opt', type: 'button' }, [o.label]);
+    b.addEventListener('click', () => addKineticClip(i));
+    box.append(b);
+  });
+  $('kinText').value = '';
+  $('dlgKinetic').showModal();
+  setTimeout(() => $('kinText').focus(), 50);
+}
+
+function addKineticClip(idx) {
+  const lines = $('kinText').value.split('\n').map((x) => x.trim()).filter(Boolean);
+  if (!lines.length) { toast('Type the words first'); return; }
+  const text = lines.join('\n');
+  const rtl = /[\u0600-\u06FF]/.test(text);
+  const kin = KINETIC.defaultKin(idx, P.myCombo);
+  const clip = newClip('text', {
+    track: 't1', start: PH, dur: 3, text, kin, x: 0.5, y: 0.5, size: 0.1,
+    font: rtl ? 'nast' : 'sans', rtl: rtl, color: kin.color, bg: null, border: null
+  });
+  P.clips.push(clip);
+  SEL = clip.id;
+  $('dlgKinetic').close();
+  commit();
+  toast('Kinetic text added. Change style, colour or speed in the panel below.');
 }
 
 function addSubtitlesFromDialog() {
@@ -1185,6 +1254,7 @@ async function loadSaved() {
   P.ratio = p.ratio || '9:16';
   P.tracks = p.tracks && p.tracks.length ? p.tracks : DEF_TRACKS();
   PH = p.ph || 0;
+  P.myCombo = p.myCombo || null;
   for (const meta of p.media || []) {
     let blob = null;
     try { blob = await kvGet('m:' + meta.id); } catch (e) { blob = null; }
@@ -1207,6 +1277,7 @@ function wire() {
       else if (k === 'text') addTextClip();
       else if (k === 'shape') addShapeClip();
       else if (k === 'subs') { $('dlgSubs').showModal(); }
+      else if (k === 'kinetic') openKinetic();
       else if (k === 'template') { TEMPLATE_PENDING = true; $('inPhoto').click(); }
       else if (k === 'layer') addLayer();
       else if (k === 'split') splitSel();
@@ -1259,6 +1330,7 @@ function wire() {
 async function start() {
   wire();
   loadFonts();
+  if (window.KINETIC) KINETIC.init(() => { DIRTY = true; });
   setPreviewSize();
   try { await loadSaved(); } catch (e) { /* start empty */ }
   lastSnap = snap();

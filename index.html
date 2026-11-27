@@ -47,6 +47,7 @@
     <button class="btn" data-add="text">Text</button>
     <button class="btn" data-add="shape">Shape</button>
     <button class="btn" data-add="subs">Subtitles</button>
+    <button class="btn" data-add="kinetic">Kinetic text</button>
     <button class="btn" data-add="template">Template</button>
     <button class="btn" data-add="layer">+ Layer</button>
     <button class="btn" data-add="split">Split</button>
@@ -68,6 +69,17 @@
 <input type="file" id="inPhoto" accept="image/*" hidden>
 <input type="file" id="inMusic" accept="audio/*" hidden>
 
+<dialog id="dlgKinetic">
+  <form method="dialog" class="dlg">
+    <h2>Kinetic text</h2>
+    <p class="muted">Type the words, then tap one of the 15 options. You can change colour, font, animation and speed after.</p>
+    <textarea id="kinText" rows="3" placeholder="Type words here. New line = new line of text"></textarea>
+    <div id="kinOptions" class="kin-grid"></div>
+    <div class="row">
+      <button value="cancel" class="btn">Close</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="dlgSubs">
   <form method="dialog" class="dlg">
     <h2>Subtitles from text</h2>
@@ -101,6 +113,7 @@
   </div>
 </dialog>
 
+<script src="kinetic.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
