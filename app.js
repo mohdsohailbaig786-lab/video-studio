@@ -215,6 +215,42 @@ async function addTemplate(file) {
 }
 
 /* ---------- drawing (shared by preview and export) ---------- */
+// Old Zoom and pan values map to the motion library so existing projects look the same.
+function motionOf(c) {
+  if (c.mo) return c.mo;
+  if (c.kb === 'in') return { loop: 'ken-in', speed: 1, intensity: 1 };
+  if (c.kb === 'out') return { loop: 'ken-out', speed: 1, intensity: 1 };
+  if (c.kb === 'pan') return { loop: 'pan-right', speed: 1, intensity: 1 };
+  return {};
+}
+
+// Spotlight dims everything outside a circle. Magnifier shows an enlarged circle of the picture.
+// Positions and sizes are fractions of the clip box (x, y, rad).
+function drawLensSpot(ctx, src, dx, dy, dw, dh, r, c) {
+  const S = c.spot, L = c.lens;
+  if (S && S.on) {
+    const cx = r.x + S.x * r.w, cy = r.y + S.y * r.h, rad = S.rad * Math.min(r.w, r.h);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.arc(cx, cy, rad, 0, Math.PI * 2, true);
+    ctx.fillStyle = 'rgba(0,0,0,' + (S.dim == null ? 0.6 : S.dim) + ')';
+    ctx.fill('evenodd');
+    ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,230,150,0.85)'; ctx.lineWidth = Math.max(2, rad * 0.03); ctx.stroke(); ctx.restore();
+  }
+  if (L && L.on) {
+    const cx = r.x + L.x * r.w, cy = r.y + L.y * r.h, rad = L.rad * Math.min(r.w, r.h);
+    const z = L.zoom || 2;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
+    ctx.translate(cx, cy); ctx.scale(z, z); ctx.translate(-cx, -cy);
+    ctx.drawImage(src, dx, dy, dw, dh);
+    ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(2, rad * 0.05); ctx.stroke(); ctx.restore();
+  }
+}
+
 function filterStr(f, sc) {
   const p = [];
   if (f.b !== 100) p.push('brightness(' + (f.b / 100) + ')');
@@ -257,25 +293,26 @@ function drawClip(ctx, W, H, c, lt, o, pool) {
   } else return;
   const onMain = trackKind(c.track) === 'main';
   const r = onMain ? { x: 0, y: 0, w: W, h: H } : { x: c.rect.x * W, y: c.rect.y * H, w: c.rect.w * W, h: c.rect.h * H };
-  const p = clamp(lt / Math.max(c.dur, 0.01), 0, 1);
-  let s = 1, px = 0;
-  if (c.kb === 'in') s = 1 + 0.25 * p;
-  else if (c.kb === 'out') s = 1.25 - 0.25 * p;
-  else if (c.kb === 'pan') { s = 1.2; px = (p - 0.5) * 0.16 * r.w; }
-  const base = Math.max(r.w / vw, r.h / vh) * s;
+  const st = window.MOTION ? MOTION.stateAt(Object.assign({}, c, { mo: motionOf(c) }), lt, r.w, r.h) : { s: 1, dx: 0, dy: 0, rot: 0, a: 1, bl: 0, fx: 1 };
+  const base = Math.max(r.w / vw, r.h / vh) * st.s;
   const dw = vw * base, dh = vh * base;
-  const dx = r.x + (r.w - dw) / 2 + px, dy = r.y + (r.h - dh) / 2;
+  const dx = r.x + (r.w - dw) / 2 + st.dx, dy = r.y + (r.h - dh) / 2 + st.dy;
+  const cxr = r.x + r.w / 2, cyr = r.y + r.h / 2;
   ctx.save();
-  ctx.globalAlpha *= (o.alpha == null ? 1 : o.alpha);
+  ctx.globalAlpha *= (o.alpha == null ? 1 : o.alpha) * st.a;
   if (o.dx) ctx.translate(o.dx, 0);
   if (o.sc && o.sc !== 1) {
-    const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-    ctx.translate(cx, cy); ctx.scale(o.sc, o.sc); ctx.translate(-cx, -cy);
+    ctx.translate(cxr, cyr); ctx.scale(o.sc, o.sc); ctx.translate(-cxr, -cyr);
   }
   ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
-  ctx.filter = filterStr(c.f, Math.min(W, H) / 360);
+  if (st.rot || st.fx !== 1) { ctx.translate(cxr, cyr); ctx.rotate(st.rot); ctx.scale(st.fx, 1); ctx.translate(-cxr, -cyr); }
+  const fsc = Math.min(W, H) / 360;
+  let fs = filterStr(c.f, fsc);
+  if (st.bl > 0.05) fs = (fs === 'none' ? '' : fs + ' ') + 'blur(' + (st.bl * fsc).toFixed(2) + 'px)';
+  ctx.filter = fs || 'none';
   ctx.drawImage(src, dx, dy, dw, dh);
   ctx.filter = 'none';
+  drawLensSpot(ctx, src, dx, dy, dw, dh, r, c);
   if (c.f.vg > 0) {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     const g = ctx.createRadialGradient(cx, cy, Math.min(r.w, r.h) * 0.3, cx, cy, Math.max(r.w, r.h) * 0.72);
@@ -762,6 +799,59 @@ function btn(label, fn, cls) {
 
 function sec(t) { return h('div', { class: 'ins-sec' }, [t]); }
 
+function motionPanel(c) {
+  const mo0 = motionOf(c);
+  const ensure = () => { if (!c.mo) c.mo = Object.assign({}, mo0); return c.mo; };
+  const M = window.MOTION;
+  const wrap = h('div', {}, []);
+  wrap.append(sec('Motion (image or video)'));
+  const pick = (label, key, list) => {
+    const s = h('select', { class: 'inp' });
+    for (const [v, t] of list) {
+      const o = h('option', { value: v }, [t]);
+      if (String(mo0[key] || 'none') === v) o.selected = true;
+      s.append(o);
+    }
+    s.addEventListener('change', () => { ensure()[key] = s.value; commit(); renderInspector(); });
+    return h('label', { class: 'fld' }, [h('span', {}, [label]), s]);
+  };
+  if (!M) return wrap;
+  wrap.append(pick('Come in', 'enter', M.OPTIONS.enter));
+  wrap.append(pick('Go out', 'exit', M.OPTIONS.exit));
+  wrap.append(pick('Keep moving (loop)', 'loop', M.OPTIONS.loop));
+  wrap.append(numField('Motion speed', ensure(), 'speed', 0.25, 3, 0.05, { fmt: (v) => v.toFixed(2) + 'x' }));
+  wrap.append(numField('Motion strength', ensure(), 'intensity', 0, 2, 0.05, { fmt: (v) => Math.round(v * 100) + '%' }));
+  wrap.append(sec('Keyframes (move through the clip)'));
+  const keys = ensure().keys || (ensure().keys = []);
+  const pc = (v) => Math.round(v * 100) + '%';
+  keys.forEach((k, i) => {
+    const num = (key, mn, mx, st) => {
+      const inp = h('input', { type: 'number', class: 'inp', min: mn, max: mx, step: st, value: k[key] == null ? (key === 's' || key === 'a' ? 1 : 0) : k[key] });
+      inp.addEventListener('change', () => { k[key] = parseFloat(inp.value) || 0; ensure().keys.sort((a, b) => a.t - b.t); commit(); });
+      return h('label', { class: 'fld' }, [h('span', {}, [key === 't' ? 'At' : key === 's' ? 'Size' : key === 'x' ? 'Move X' : key === 'y' ? 'Move Y' : key === 'r' ? 'Turn deg' : 'Opacity']), inp]);
+    };
+    wrap.append(h('div', { class: 'kf-row' }, [
+      num('t', 0, 1, 0.05), num('s', 0.2, 3, 0.05), num('x', -1, 1, 0.01), num('y', -1, 1, 0.01), num('r', -360, 360, 5), num('a', 0, 1, 0.05),
+      h('button', { class: 'btn', on: { click: () => { ensure().keys.splice(i, 1); commit(); renderInspector(); } } }, ['Remove'])
+    ]));
+  });
+  wrap.append(h('button', { class: 'btn', on: { click: () => { ensure().keys.push({ t: 1, s: 1.2, x: 0, y: 0, r: 0, a: 1 }); ensure().keys.sort((a, b) => a.t - b.t); commit(); renderInspector(); } } }, ['Add keyframe']));
+  wrap.append(sec('Magnifier and spotlight'));
+  if (!c.lens) c.lens = { on: false, x: 0.5, y: 0.5, rad: 0.18, zoom: 2 };
+  if (!c.spot) c.spot = { on: false, x: 0.5, y: 0.5, rad: 0.25, dim: 0.6 };
+  wrap.append(chkField('Magnifying glass on', c.lens, 'on'));
+  wrap.append(numField('Lens size', c.lens, 'rad', 0.05, 0.4, 0.01, { fmt: pc }));
+  wrap.append(numField('Lens zoom', c.lens, 'zoom', 1.2, 4, 0.1, { fmt: (v) => v.toFixed(1) + 'x' }));
+  wrap.append(numField('Lens across', c.lens, 'x', 0, 1, 0.01, { fmt: pc }));
+  wrap.append(numField('Lens down', c.lens, 'y', 0, 1, 0.01, { fmt: pc }));
+  wrap.append(chkField('Spotlight on', c.spot, 'on'));
+  wrap.append(numField('Spotlight size', c.spot, 'rad', 0.08, 0.6, 0.01, { fmt: pc }));
+  wrap.append(numField('Spotlight dims outside', c.spot, 'dim', 0, 1, 0.05, { fmt: pc }));
+  wrap.append(numField('Spotlight across', c.spot, 'x', 0, 1, 0.01, { fmt: pc }));
+  wrap.append(numField('Spotlight down', c.spot, 'y', 0, 1, 0.01, { fmt: pc }));
+  return wrap;
+}
+
 function kinSection(c) {
   const k = c.kin;
   const wrap = h('div', {}, []);
@@ -840,7 +930,7 @@ function renderInspector() {
     box.append(numField('Vignette (dark edges)', c.f, 'vg', 0, 100, 5, { fmt: (v) => v + '%' }));
     box.append(chkField('Black and white', c.f, 'bw'));
     box.append(sec('Motion and change'));
-    box.append(selField('Zoom and pan', c, 'kb', [['none', 'None'], ['in', 'Slow zoom in'], ['out', 'Slow zoom out'], ['pan', 'Pan across']]));
+    box.append(motionPanel(c));
     box.append(selField('Change into this clip', c, 'tr', [['none', 'Cut (none)'], ['fade', 'Fade'], ['slide', 'Slide'], ['zoom', 'Zoom']]));
     box.append(numField('Change length', c, 'trD', 0.2, 2, 0.1, { fmt: (v) => v.toFixed(1) + 's' }));
   }
