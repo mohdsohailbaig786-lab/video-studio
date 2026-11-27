@@ -324,7 +324,7 @@ function drawText(ctx, W, H, c, o) {
   const maxW = W * 0.92;
   if (c.sub) {
     let guard = 0;
-    while (guard++ < 60 && ctx.measureText(lines[0]).width > maxW && size > base * 0.5) { size *= 0.95; setF(); }
+    while (guard++ < 120 && ctx.measureText(lines[0]).width > maxW && size > base * 0.3) { size *= 0.96; setF(); }
     lines[0] = fitText(ctx, lines[0], maxW);
   } else if (c.ww > 0) {
     lines = wrapLines(ctx, lines, c.ww * W);
@@ -950,24 +950,48 @@ function addLayer() {
   toast('New layer added above the text layer');
 }
 
+// Split one subtitle line into pieces that each fit on ONE line at the subtitle size.
+function splitOneLine(text, rtl) {
+  const [W, H] = dims(P.ratio, 360);
+  const cx = document.createElement('canvas').getContext('2d');
+  const size = 0.045 * H;
+  cx.font = '700 ' + size + 'px ' + (rtl ? URDU_FONT : ROMAN_FONT);
+  const maxW = W * 0.9;
+  const words = text.split(/\s+/).filter(Boolean);
+  const out = [];
+  let cur = '';
+  for (const w of words) {
+    const tryS = cur ? cur + ' ' + w : w;
+    if (cur && cx.measureText(tryS).width > maxW) { out.push(cur); cur = w; } else cur = tryS;
+  }
+  if (cur) out.push(cur);
+  return out.length ? out : [text];
+}
+
 function addSubtitlesFromDialog() {
   const lines = $('subsText').value.split('\n').map((s) => s.trim()).filter(Boolean);
   if (!lines.length) { toast('Paste some text first'); return; }
   const d = clamp(parseFloat($('subsDur').value) || 2.5, 0.5, 10);
   let t = PH;
   let last = null;
+  let count = 0;
   for (const line of lines) {
-    const rtl = /[؀-ۿ]/.test(line);
-    last = newClip('text', {
-      track: 't1', start: t, dur: d, text: line, sub: true, x: 0.5, y: 0.86, size: 0.045,
-      bg: SUB_BG, border: SUB_GOLD, color: '#ffffff', font: rtl ? 'nast' : 'sans', rtl: rtl
-    });
-    P.clips.push(last);
-    t += d;
+    const rtl = /[\u0600-\u06FF]/.test(line);
+    const pieces = splitOneLine(line, rtl);
+    for (const piece of pieces) {
+      const pd = d;
+      last = newClip('text', {
+        track: 't1', start: t, dur: pd, text: piece, sub: true, x: 0.5, y: 0.86, size: 0.045,
+        bg: SUB_BG, border: SUB_GOLD, color: '#ffffff', font: rtl ? 'nast' : 'sans', rtl: rtl
+      });
+      P.clips.push(last);
+      t += pd;
+      count++;
+    }
   }
   SEL = last.id;
   commit();
-  toast(lines.length + ' subtitles added');
+  toast(count + ' subtitles added');
 }
 
 /* ---------- undo, redo, commit ---------- */
@@ -1218,7 +1242,11 @@ function wire() {
   $('expStop').addEventListener('click', () => { if (EXP) EXP.running = false; });
   $('expClose').addEventListener('click', () => $('dlgExport').close());
   $('dlgSubs').addEventListener('close', () => { if ($('dlgSubs').returnValue === 'ok') addSubtitlesFromDialog(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && PLAYING) play(false); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    if (PLAYING) play(false);
+    if (undoStack.length || P.clips.length) doSave();
+  });
   window.addEventListener('pagehide', () => { if (undoStack.length || P.clips.length) doSave(); });
   document.addEventListener('keydown', (e) => {
     if (e.target.matches && e.target.matches('input, textarea, select')) return;

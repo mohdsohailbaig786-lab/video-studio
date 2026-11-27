@@ -71,9 +71,9 @@
 <dialog id="dlgSubs">
   <form method="dialog" class="dlg">
     <h2>Subtitles from text</h2>
-    <p class="muted">Each line becomes one subtitle, shown on one line at the bottom. Starts at the playhead.</p>
+    <p class="muted">Each line becomes one subtitle. Long lines are split into several one-line subtitles, each shown for the seconds below. Starts at the playhead.</p>
     <textarea id="subsText" rows="8" placeholder="Paste text here, one subtitle per line"></textarea>
-    <label class="fld"><span>Seconds per line</span>
+    <label class="fld"><span>Seconds per subtitle</span>
       <input id="subsDur" class="inp" type="number" value="2.5" min="0.5" max="10" step="0.5"></label>
     <div class="row">
       <button value="cancel" class="btn">Cancel</button>

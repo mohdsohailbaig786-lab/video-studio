@@ -1,4 +1,4 @@
-const CACHE = 'video-studio-v1';
+const CACHE = 'video-studio-v2';
 const ASSETS = [
   './',
   'index.html',
@@ -10,9 +10,12 @@ const ASSETS = [
   'fonts/NotoNastaliqUrdu.ttf'
 ];
 
+// Cache each asset on its own so one missing file never blocks the whole install.
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((c) => Promise.all(ASSETS.map((a) => c.add(a).catch(() => null))))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -38,7 +41,13 @@ self.addEventListener('fetch', (e) => {
           caches.open(CACHE).then((c) => c.put(req, copy));
         }
         return res;
-      }).catch(() => caches.match('index.html'));
+      }).catch(async () => {
+        if (req.mode === 'navigate') {
+          const shell = await caches.match('index.html') || await caches.match('./');
+          if (shell) return shell;
+        }
+        return new Response('Offline', { status: 503, statusText: 'Offline' });
+      });
     })
   );
 });
